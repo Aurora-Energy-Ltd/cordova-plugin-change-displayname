@@ -36,11 +36,17 @@ Received type string ('ENOENT')
 ### What was fixed
 
 - **Target the right file.** The hook now looks for `cdv_strings.xml` first and falls back
-  to `strings.xml`, so it works on both new and old cordova-android layouts. Only
-  `app_name` is set; `launcher_name` and `activity_name` inherit from it by reference.
+  to `strings.xml`, so it works on both new and old cordova-android layouts.
+- **Set every name in the launcher chain.** `app_name`, `launcher_name` and `activity_name`
+  are all written directly. The label Android actually shows resolves
+  `activity_name` → `launcher_name` → `app_name`, but that cascade only holds while the
+  last two keep the stock `@string/...` indirection. Anything writing a literal into them
+  breaks it, and the app then keeps its old name while this hook still reports success —
+  a silent failure with a green build. `app_name` is required; the other two are updated
+  when present.
 - **Never abort the build.** Every failure path (missing `config.xml`, missing strings
-  file, absent `app_name` resource, unparseable XML) now logs a clear message and leaves
-  the app name unchanged instead of throwing.
+  file, absent `app_name` resource, unparseable XML, missing `projectRoot`) now logs a
+  clear message and leaves the app name unchanged instead of throwing.
 - **Dropped `context.requireCordovaModule`.** The `AppName` preference is read straight
   from `config.xml` with `xml2js`, which the plugin already depends on.
   `requireCordovaModule` is deprecated in cordova-lib and only resolves Cordova's own
@@ -50,12 +56,13 @@ Only the Android hook was changed. The iOS scripts are untouched.
 
 ## Usage
 
-Add the plugin to your OutSystems extensibility configuration, pointing at **this** fork:
+Add the plugin to your OutSystems extensibility configuration, pointing at **this** fork
+and pinning a tag so a later change here cannot alter a build you have already shipped:
 
 ```json
 {
   "plugin": {
-    "url": "https://github.com/Aurora-Energy-Ltd/cordova-plugin-change-displayname.git",
+    "url": "https://github.com/Aurora-Energy-Ltd/cordova-plugin-change-displayname.git#v1.1.1",
     "variables": [
       { "name": "APP_NAME", "value": "Your App Name" }
     ]
@@ -64,3 +71,10 @@ Add the plugin to your OutSystems extensibility configuration, pointing at **thi
 ```
 
 Pointing at the upstream `agoncalvesos` repository will reintroduce the build failure.
+
+### If the name still does not change
+
+The hook runs on `after_prepare`. MABS runs its own `hooks/updateStringsXml.js` on
+`before_compile`, which is *later*, so it gets the last write to the strings file. If the
+build log shows `Setting app_name:` with the right value and the installed app still shows
+the old name, check what that hook writes before suspecting this plugin.

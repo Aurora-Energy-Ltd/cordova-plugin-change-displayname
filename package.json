@@ -1,6 +1,6 @@
 {
   "name": "cordova-plugin-change-displayname",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Cordova plugin that allows you to change the display name of your app.",
   "cordova": {
     "id": "cordova-plugin-change-displayname",

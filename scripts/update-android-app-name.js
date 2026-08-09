@@ -15,23 +15,35 @@ var builder = new xml2js.Builder({
 // longer ships a strings.xml at all. Older platform versions used strings.xml.
 var STRINGS_FILE_NAMES = ['cdv_strings.xml', 'strings.xml'];
 
+// The launcher label resolves activity_name -> launcher_name -> app_name, but
+// only while the last two hold the stock "@string/..." indirection. Anything
+// that writes a literal into them breaks the chain, and the app then keeps its
+// old name while this hook still reports success. All three are set directly
+// rather than relying on the cascade.
+var APP_NAME_RESOURCES = ['app_name', 'launcher_name', 'activity_name'];
+
 module.exports = function (context) {
 
     if(context.opts.platforms.indexOf('android') === -1) return;
 
     console.log('Attempting to set app name for android');
 
-    var projectRoot = context.opts.projectRoot;
-
-    const usesNewStructure = fs.existsSync(path.join(projectRoot, 'platforms', 'android', 'app'));
-    const basePath = usesNewStructure ? path.join(projectRoot, 'platforms', 'android', 'app', 'src', 'main') : path.join(projectRoot, 'platforms', 'android');
-    var configPath = path.join(basePath, 'res', 'xml', 'config.xml');
-    var valuesPath = path.join(basePath, 'res', 'values');
-    var stringsPath, name;
+    var projectRoot = context.opts.projectRoot || process.cwd();
+    var basePath, configPath, valuesPath, stringsPath, name;
 
     // A hook that throws aborts the whole build with an opaque cordova error, so
-    // every failure below is reported and skipped instead of thrown.
+    // every failure below is reported and skipped instead of thrown. The paths
+    // are built in here too, since path.join throws on a missing projectRoot.
     try {
+
+        if (typeof projectRoot !== 'string') {
+            console.error('Could not determine the cordova project root, leaving the app name unchanged');
+            return;
+        }
+
+        basePath = findBasePath(projectRoot);
+        configPath = path.join(basePath, 'res', 'xml', 'config.xml');
+        valuesPath = path.join(basePath, 'res', 'values');
 
         // make sure the android config file exists
         if (!fs.existsSync(configPath)) {
@@ -59,6 +71,17 @@ module.exports = function (context) {
     }
 };
 
+// cordova-android 7+ builds the platform as an app/ gradle module and moved the
+// resources under it. Older layouts keep them at the platform root.
+function findBasePath(projectRoot) {
+
+    var modulePath = path.join(projectRoot, 'platforms', 'android', 'app');
+
+    return fs.existsSync(modulePath)
+        ? path.join(modulePath, 'src', 'main')
+        : path.join(projectRoot, 'platforms', 'android');
+}
+
 function findStringsFile(valuesPath) {
 
     return STRINGS_FILE_NAMES
@@ -70,21 +93,23 @@ function setAppName(stringsPath, name) {
 
     var data = parseXml(stringsPath);
     var strings = data && data.resources && data.resources.string;
-    var updated = false;
+    var updated = [];
 
     if (!strings) throw new Error('No string resources found in ' + stringsPath);
 
     strings.forEach(function (string) {
 
-        if (string.$ && string.$.name === 'app_name') {
+        if (string.$ && APP_NAME_RESOURCES.indexOf(string.$.name) !== -1) {
 
-            console.log('Setting App Name: ', name);
+            console.log('Setting ' + string.$.name + ': ', name);
             string._ = name;
-            updated = true;
+            updated.push(string.$.name);
         }
     });
 
-    if (!updated) throw new Error('No app_name string resource found in ' + stringsPath);
+    // The other two are optional; a layout without app_name means this is not
+    // the file the platform reads the name from.
+    if (updated.indexOf('app_name') === -1) throw new Error('No app_name string resource found in ' + stringsPath);
 
     fs.writeFileSync(stringsPath, builder.buildObject(data));
 }
